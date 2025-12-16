@@ -1,0 +1,5 @@
+{
+  "name": "3D Slickline Tool String Assembler",
+  "description": "An intelligent 3D visualization tool for assembling and validating slickline tool strings. This application provides real-time physics calculations, component compatibility checks, and a detailed wellbore schematic view to assist in planning slickline operations.",
+  "requestFramePermissions": []
+}
