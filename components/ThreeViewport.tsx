@@ -56,23 +56,21 @@ const useThreeScene = (canvasRef: React.RefObject<HTMLCanvasElement>) => {
 
         // --- Initialization ---
         const canvas = canvasRef.current;
-        const width = canvas.clientWidth || 1;
-        const height = canvas.clientHeight || 1;
+        // Ensure dimensions are valid
+        const width = canvas.clientWidth || 300;
+        const height = canvas.clientHeight || 300;
 
         const scene = new THREE.Scene();
-        // Remove background color to allow CSS gradient to show through
-        // scene.background = new THREE.Color(0x1a1a1a); 
-        // scene.fog = new THREE.FogExp2(0x1a1a1a, 0.02); // Disable fog if transparent
 
         const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 1000);
-        // Default View: Slightly elevated, looking at origin, closer than before
+        // Default View: Slightly elevated, looking at origin
         camera.position.set(8, 5, 8);
 
         const renderer = new THREE.WebGLRenderer({ 
             canvas, 
             antialias: true, 
             alpha: true, // Important for transparency
-            preserveDrawingBuffer: true // Sometimes helps with resizing issues on some browsers
+            preserveDrawingBuffer: true 
         });
         renderer.setPixelRatio(window.devicePixelRatio);
         renderer.setSize(width, height);
@@ -82,7 +80,7 @@ const useThreeScene = (canvasRef: React.RefObject<HTMLCanvasElement>) => {
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
         controls.dampingFactor = 0.05;
-        controls.target.set(0, -1, 0); // Look slightly down at start
+        controls.target.set(0, -1, 0); 
         controls.update();
 
         // --- Lighting ---
@@ -102,7 +100,7 @@ const useThreeScene = (canvasRef: React.RefObject<HTMLCanvasElement>) => {
 
         // --- Helpers ---
         const gridHelper = new THREE.GridHelper(20, 20, 0x555555, 0x333333);
-        gridHelper.position.y = -0.01; // Just below zero
+        gridHelper.position.y = -0.01; 
         scene.add(gridHelper);
 
         const axesHelper = new THREE.AxesHelper(2);
@@ -145,7 +143,6 @@ const useThreeScene = (canvasRef: React.RefObject<HTMLCanvasElement>) => {
             cancelAnimationFrame(animationFrameId);
             resizeObserver.disconnect();
             renderer.dispose();
-            // Clean up THREE objects if necessary, though simple dispose usually suffices for this scope
         };
     }, [canvasRef]);
 
@@ -167,6 +164,8 @@ const ThreeViewport: React.FC<ThreeViewportProps> = (props) => {
             const mouse = new THREE.Vector2();
             
             const rect = canvas.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) return;
+
             mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
             mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
@@ -204,13 +203,17 @@ const ThreeViewport: React.FC<ThreeViewportProps> = (props) => {
         }
         
         let currentY = 0;
+        const DIAMETER_SCALE = 4; // Consistent scale factor for visibility
 
-        // Wireline
+        // Wireline Visualization
         if (toolString.length > 0) {
-            const material = new THREE.LineBasicMaterial({ color: 0xcccccc, linewidth: 2 });
-            const points = [new THREE.Vector3(0, 20, 0), new THREE.Vector3(0, 0, 0)];
-            const geometry = new THREE.BufferGeometry().setFromPoints(points);
-            const wireMesh = new THREE.Line(geometry, material);
+            // Using a Cylinder instead of Line for better visibility and rendering stability
+            const wireLength = 20; // Represents arbitrary length going up
+            const wireRadius = (0.108 / 2 / 12) * DIAMETER_SCALE; // Scaled wire OD
+            const wireGeo = new THREE.CylinderGeometry(wireRadius, wireRadius, wireLength, 8);
+            const wireMat = new THREE.MeshStandardMaterial({ color: 0xcccccc, metalness: 0.5, roughness: 0.5 });
+            const wireMesh = new THREE.Mesh(wireGeo, wireMat);
+            wireMesh.position.y = 10; // Center of the 20ft wire is at +10y
             toolGroup.add(wireMesh);
         }
 
@@ -223,9 +226,7 @@ const ThreeViewport: React.FC<ThreeViewportProps> = (props) => {
                     const isValid = checkConnection(prev, component);
                     const ringColor = isValid ? 0x00ff00 : 0xff0000;
                     
-                    // Create a torus to indicate connection status
-                    // Radius slightly larger than component maxOD usually, but let's standardise
-                    const ringRadius = Math.max((component.maxOD/2/12), 0.08); 
+                    const ringRadius = Math.max((component.maxOD/2/12) * DIAMETER_SCALE, 0.08); 
                     const ringTube = 0.015;
                     const ringGeo = new THREE.TorusGeometry(ringRadius + 0.02, ringTube, 8, 32);
                     const ringMat = new THREE.MeshBasicMaterial({ color: ringColor, transparent: true, opacity: 0.8 });
@@ -247,8 +248,9 @@ const ThreeViewport: React.FC<ThreeViewportProps> = (props) => {
             }
         });
 
-        // Update Camera
+        // Update Camera Target to center the string
         if (toolString.length > 0) {
+            // String extends from 0 down to currentY (which is negative total length)
             const midPoint = currentY / 2;
             controls.target.set(0, midPoint, 0);
         } else {
@@ -274,9 +276,9 @@ const ThreeViewport: React.FC<ThreeViewportProps> = (props) => {
         }
 
         if (showWellbore) {
-             const viewHeight = 150; 
-             const casingRadius = Math.max((wellboreData.casingID / 2) / 12, 0.1); 
-             const tubingRadius = Math.max((wellboreData.tubingID / 2) / 12, 0.05);
+             const viewHeight = 200; // Arbitrary visualization height 
+             const DIAMETER_SCALE = 4; // Must match tool scale
+             const tubingRadius = Math.max((wellboreData.tubingID / 2) / 12 * DIAMETER_SCALE, 0.05);
              
              // Tubing Ghost
              const tubingGeo = new THREE.CylinderGeometry(tubingRadius, tubingRadius, viewHeight, 32, 1, true);
@@ -289,7 +291,9 @@ const ThreeViewport: React.FC<ThreeViewportProps> = (props) => {
                  blending: THREE.AdditiveBlending
              });
              const tubingMesh = new THREE.Mesh(tubingGeo, tubingMat);
-             tubingMesh.position.y = -viewHeight / 2 + 10;
+             // Position tubing so it covers the string. String starts at 0 and goes down.
+             // Center tubing at say -50 to cover 100ft of string easily
+             tubingMesh.position.y = -50; 
              wellboreGroup.add(tubingMesh);
         }
 
@@ -327,12 +331,13 @@ const ThreeViewport: React.FC<ThreeViewportProps> = (props) => {
 
 const createToolMesh = (component: ToolComponent, wellData: WellData, selectedComponent: ToolComponent | null) => {
     const group = new THREE.Group();
+    const DIAMETER_SCALE = 4; // Exaggerate width for visibility
     
     const isSelected = selectedComponent?.id === component.id && selectedComponent.name === component.name;
 
     const color = new THREE.Color(component.color || 0xcccccc);
     if (component.maxOD > wellData.nippleID || component.maxOD > wellData.tubingID) {
-        color.setHex(0xff0000); 
+        color.setHex(0xff0000); // Alert red if tool is too big
     }
 
     const material = new THREE.MeshStandardMaterial({
@@ -343,7 +348,7 @@ const createToolMesh = (component: ToolComponent, wellData: WellData, selectedCo
         emissiveIntensity: isSelected ? 0.4 : 0,
     });
 
-    const getRadius = (inches: number) => Math.max((inches || 1) / 2 / 12, 0.01); 
+    const getRadius = (inches: number) => Math.max((inches || 1) / 2 / 12 * DIAMETER_SCALE, 0.01); 
 
     const length = Math.max(component.length || 0.1, 0.1);
     const mainRadius = getRadius(component.maxOD);
@@ -419,6 +424,7 @@ const createToolMesh = (component: ToolComponent, wellData: WellData, selectedCo
         currentLocalY -= pinLength;
     }
     
+    // Attach data to all children so raycaster can find it easily
     group.children.forEach(child => {
         child.userData = { component };
     });

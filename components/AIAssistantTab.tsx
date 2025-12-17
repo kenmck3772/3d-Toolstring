@@ -1,5 +1,5 @@
 
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { GoogleGenAI } from "@google/genai";
 import { NotificationType, ToolComponent, WellData, WellboreData } from '../types';
 import { componentDB } from '../data/componentDB';
@@ -103,6 +103,7 @@ interface ChatMessage {
     author: 'user' | 'model';
     text: string;
     image?: string; // Add optional image field for history
+    timestamp: Date;
 }
 
 const AIAssistantTab: React.FC<AIAssistantTabProps> = ({ showNotification, toolString, wellData, setWellData, wellboreData, setWellboreData }) => {
@@ -111,7 +112,7 @@ const AIAssistantTab: React.FC<AIAssistantTabProps> = ({ showNotification, toolS
     const [isLoading, setIsLoading] = useState(false);
     const chatContainerRef = useRef<HTMLDivElement>(null);
     const [isPhysicsOpen, setIsPhysicsOpen] = useState(true);
-    const [isLiveDataOpen, setIsLiveDataOpen] = useState(false);
+    const [isLiveDataOpen, setIsLiveDataOpen] = useState(true);
 
     // Physics State
     const [wireOD, setWireOD] = useState(0.108); // inches
@@ -130,7 +131,7 @@ const AIAssistantTab: React.FC<AIAssistantTabProps> = ({ showNotification, toolS
     const [liveData, setLiveData] = useState<any[]>([]);
     const [liveDataHeaders, setLiveDataHeaders] = useState<string[]>([]);
     const [selectedMetric, setSelectedMetric] = useState('Depth_ft');
-    const [hoveredData, setHoveredData] = useState<{ time: number, value: number, xPos: number, yPos: number } | null>(null);
+    const [hoveredData, setHoveredData] = useState<{ time: number, value: number, xPerc: number, yPerc: number } | null>(null);
     const chartContainerRef = useRef<HTMLDivElement>(null);
 
     // Update target depth when wellbore data changes
@@ -295,7 +296,8 @@ const AIAssistantTab: React.FC<AIAssistantTabProps> = ({ showNotification, toolS
         const newHistory: ChatMessage[] = [...chatHistory, { 
             author: 'user', 
             text: userMsgText,
-            image: attachedImage ? `data:${imageMimeType};base64,${attachedImage}` : undefined 
+            image: attachedImage ? `data:${imageMimeType};base64,${attachedImage}` : undefined,
+            timestamp: new Date()
         }];
         
         setChatHistory(newHistory);
@@ -402,12 +404,12 @@ const AIAssistantTab: React.FC<AIAssistantTabProps> = ({ showNotification, toolS
                 contents: contents,
             });
 
-            setChatHistory([...newHistory, { author: 'model', text: response.text }]);
+            setChatHistory([...newHistory, { author: 'model', text: response.text, timestamp: new Date() }]);
 
         } catch (error) {
             console.error(error);
             showNotification('Failed to get response from AI assistant.', 'error');
-            setChatHistory([...newHistory, { author: 'model', text: 'Sorry, I encountered an error. Please try again.' }]);
+            setChatHistory([...newHistory, { author: 'model', text: 'Sorry, I encountered an error. Please try again.', timestamp: new Date() }]);
         } finally {
             setIsLoading(false);
         }
@@ -462,7 +464,11 @@ Tubing ID: ${wellData.tubingID}".
 
     // Helper for SVG Chart
     const renderChart = () => {
-        if (!liveData || liveData.length === 0) return null;
+        if (!liveData || liveData.length === 0) return (
+            <div className="h-full flex items-center justify-center text-gray-500 text-xs">
+                No data available
+            </div>
+        );
 
         const dataPoints = liveData.map(d => ({ x: d.Time_Minutes, y: d[selectedMetric] }));
         if (dataPoints.some(p => isNaN(p.x) || isNaN(p.y))) return <div className="text-gray-500 text-xs p-4">Invalid data for chart.</div>;
@@ -472,15 +478,13 @@ Tubing ID: ${wellData.tubingID}".
         const maxY = Math.max(...dataPoints.map(p => p.y));
         const minY = Math.min(...dataPoints.map(p => p.y));
 
-        const padding = 20;
-        const viewWidth = 1000;
-        const viewHeight = 400;
-
-        const getX = (val: number) => ((val - minX) / (maxX - minX || 1)) * (viewWidth - 2 * padding) + padding;
-        const getY = (val: number) => viewHeight - (((val - minY) / (maxY - minY || 1)) * (viewHeight - 2 * padding) + padding);
+        // Use percentage based coordinates for the path to allow non-uniform scaling
+        // This avoids "preserveAspectRatio=none" text distortion because we won't put text in the distorted SVG
+        const getXPerc = (val: number) => ((val - minX) / (maxX - minX || 1)) * 100;
+        const getYPerc = (val: number) => 100 - ((val - minY) / (maxY - minY || 1)) * 100;
 
         const pathD = dataPoints.map((p, i) => 
-            `${i === 0 ? 'M' : 'L'} ${getX(p.x)} ${getY(p.y)}`
+            `${i === 0 ? 'M' : 'L'} ${getXPerc(p.x)} ${getYPerc(p.y)}`
         ).join(' ');
 
         const handleMouseMove = (e: React.MouseEvent) => {
@@ -488,11 +492,11 @@ Tubing ID: ${wellData.tubingID}".
             const rect = chartContainerRef.current.getBoundingClientRect();
             const mouseX = e.clientX - rect.left;
             
-            const scaleX = viewWidth / rect.width;
-            const viewBoxX = mouseX * scaleX;
-
-            const chartAreaWidth = viewWidth - 2 * padding;
-            const timeVal = ((viewBoxX - padding) / chartAreaWidth) * (maxX - minX) + minX;
+            // Calculate percentage of width
+            const percX = (mouseX / rect.width) * 100;
+            
+            // Map percentage back to time value
+            const timeVal = (percX / 100) * (maxX - minX) + minX;
 
             // Find nearest data point
             const nearest = dataPoints.reduce((prev, curr) => 
@@ -502,8 +506,8 @@ Tubing ID: ${wellData.tubingID}".
             setHoveredData({
                 time: nearest.x,
                 value: nearest.y,
-                xPos: getX(nearest.x),
-                yPos: getY(nearest.y)
+                xPerc: getXPerc(nearest.x),
+                yPerc: getYPerc(nearest.y)
             });
         };
 
@@ -514,50 +518,68 @@ Tubing ID: ${wellData.tubingID}".
         return (
             <div 
                 ref={chartContainerRef}
-                className="w-full h-full relative"
+                className="w-full h-full relative group cursor-crosshair"
                 onMouseMove={handleMouseMove}
                 onMouseLeave={handleMouseLeave}
             >
-                <svg width="100%" height="100%" viewBox={`0 0 ${viewWidth} ${viewHeight}`} preserveAspectRatio="none" className="overflow-visible">
-                    {/* Axes */}
-                    <line x1={padding} y1={padding} x2={padding} y2={viewHeight - padding} stroke="#555" strokeWidth="2" />
-                    <line x1={padding} y1={viewHeight - padding} x2={viewWidth - padding} y2={viewHeight - padding} stroke="#555" strokeWidth="2" />
+                {/* Main Chart SVG */}
+                <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" className="overflow-visible absolute inset-0">
+                    {/* Grid Lines (Vertical) - every 25% */}
+                    <line x1="25" y1="0" x2="25" y2="100" stroke="#374151" strokeWidth="0.2" />
+                    <line x1="50" y1="0" x2="50" y2="100" stroke="#374151" strokeWidth="0.2" />
+                    <line x1="75" y1="0" x2="75" y2="100" stroke="#374151" strokeWidth="0.2" />
                     
-                    {/* Data Line */}
-                    <path d={pathD} fill="none" stroke="#22d3ee" strokeWidth="3" vectorEffect="non-scaling-stroke" />
-                    
-                    {/* Hover indicator */}
-                    {hoveredData && (
-                        <>
-                            <line 
-                                x1={hoveredData.xPos} y1={padding} 
-                                x2={hoveredData.xPos} y2={viewHeight - padding} 
-                                stroke="#ffffff" strokeWidth="1" strokeDasharray="5,5" 
-                                opacity="0.5" 
-                            />
-                            <circle cx={hoveredData.xPos} cy={hoveredData.yPos} r="6" fill="#fff" stroke="#22d3ee" strokeWidth="2" />
-                        </>
-                    )}
+                    {/* Grid Lines (Horizontal) - every 25% */}
+                    <line x1="0" y1="25" x2="100" y2="25" stroke="#374151" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />
+                    <line x1="0" y1="50" x2="100" y2="50" stroke="#374151" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />
+                    <line x1="0" y1="75" x2="100" y2="75" stroke="#374151" strokeWidth="0.2" vectorEffect="non-scaling-stroke" />
 
-                    {/* Min/Max Labels */}
-                    <text x={padding - 5} y={viewHeight - padding} fill="#888" fontSize="12" textAnchor="end">{minY.toFixed(0)}</text>
-                    <text x={padding - 5} y={padding + 10} fill="#888" fontSize="12" textAnchor="end">{maxY.toFixed(0)}</text>
-                    <text x={viewWidth - padding} y={viewHeight - 5} fill="#888" fontSize="12" textAnchor="middle">{maxX.toFixed(0)}m</text>
+                    {/* Data Line */}
+                    <path d={pathD} fill="none" stroke="#22d3ee" strokeWidth="2" vectorEffect="non-scaling-stroke" />
                 </svg>
 
+                {/* Axes Labels - HTML to avoid distortion */}
+                <div className="absolute left-0 top-0 bottom-0 flex flex-col justify-between text-[9px] text-gray-500 pointer-events-none pr-1" style={{ transform: 'translateX(-100%)' }}>
+                    <span>{maxY.toFixed(0)}</span>
+                    <span>{((maxY + minY)/2).toFixed(0)}</span>
+                    <span>{minY.toFixed(0)}</span>
+                </div>
+                
+                {/* Interactive Elements Overlay */}
                 {hoveredData && (
-                    <div 
-                        className="absolute bg-gray-900 border border-gray-600 rounded p-2 text-xs text-white shadow-xl pointer-events-none z-10"
-                        style={{
-                            left: `${(hoveredData.xPos / viewWidth) * 100}%`,
-                            top: `${(hoveredData.yPos / viewHeight) * 100}%`,
-                            transform: 'translate(-50%, -120%)'
-                        }}
-                    >
-                        <div className="font-bold text-cyan-400 mb-1">{selectedMetric.replace(/_/g, ' ')}</div>
-                        <div className="whitespace-nowrap">Time: {hoveredData.time} min</div>
-                        <div className="whitespace-nowrap">Value: {hoveredData.value.toFixed(1)}</div>
-                    </div>
+                    <>
+                        {/* Crosshair Line */}
+                        <div 
+                            className="absolute top-0 bottom-0 w-px bg-white/50 pointer-events-none border-r border-dashed border-white/30"
+                            style={{ left: `${hoveredData.xPerc}%` }}
+                        />
+                        {/* Dot */}
+                        <div 
+                            className="absolute w-3 h-3 bg-cyan-500 rounded-full border-2 border-white pointer-events-none shadow-md"
+                            style={{ 
+                                left: `${hoveredData.xPerc}%`, 
+                                top: `${hoveredData.yPerc}%`,
+                                transform: 'translate(-50%, -50%)'
+                            }}
+                        />
+                        {/* Tooltip */}
+                        <div 
+                            className="absolute z-20 bg-gray-900/90 backdrop-blur-md border border-gray-600 rounded p-2 text-xs text-white shadow-xl pointer-events-none min-w-[120px]"
+                            style={{
+                                left: hoveredData.xPerc > 50 ? `${hoveredData.xPerc}%` : `${hoveredData.xPerc}%`,
+                                top: `${hoveredData.yPerc}%`,
+                                transform: hoveredData.xPerc > 50 ? 'translate(-105%, -50%)' : 'translate(10px, -50%)'
+                            }}
+                        >
+                            <div className="font-bold text-cyan-400 mb-1 border-b border-gray-700 pb-1">{selectedMetric.replace(/_/g, ' ')}</div>
+                            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px]">
+                                <span className="text-gray-400">Time:</span>
+                                <span className="font-mono text-right">{hoveredData.time} min</span>
+                                <span className="text-gray-400">Value:</span>
+                                <span className="font-mono text-right">{hoveredData.value.toFixed(1)}</span>
+                            </div>
+                        </div>
+                    </>
                 )}
             </div>
         );
@@ -747,7 +769,7 @@ Tubing ID: ${wellData.tubingID}".
                             <select 
                                 value={selectedMetric} 
                                 onChange={(e) => setSelectedMetric(e.target.value)}
-                                className="bg-gray-700 border border-gray-600 rounded px-2 py-1 text-white text-xs focus:ring-1 focus:ring-cyan-500 outline-none flex-1"
+                                className="bg-gray-700 border border-gray-600 rounded px-2 py-1 text-white text-xs focus:ring-1 focus:ring-cyan-500 outline-none flex-1 cursor-pointer hover:bg-gray-600 transition-colors"
                             >
                                 {liveDataHeaders.map(h => (
                                     <option key={h} value={h}>{h.replace(/_/g, ' ')}</option>
@@ -755,10 +777,10 @@ Tubing ID: ${wellData.tubingID}".
                             </select>
                         </div>
                         
-                        <div className="h-40 w-full mt-2 bg-gray-900/50 rounded border border-gray-700 relative p-2">
+                        <div className="h-40 w-full mt-2 bg-gray-900/50 rounded border border-gray-700 relative pl-6 pr-2 pt-2 pb-2">
                             {renderChart()}
                         </div>
-                        <div className="flex justify-between mt-1 text-[10px] text-gray-500">
+                        <div className="flex justify-between mt-1 text-[10px] text-gray-500 pl-6">
                             <span>0 min</span>
                             <span>Time (Minutes)</span>
                             <span>{liveData.length > 0 ? liveData[liveData.length-1].Time_Minutes : 'End'} min</span>
@@ -776,12 +798,21 @@ Tubing ID: ${wellData.tubingID}".
                     </div>
                 )}
                 {chatHistory.map((msg, index) => (
-                    <div key={index} className={`flex flex-col ${msg.author === 'user' ? 'items-end' : 'items-start'} mb-2`}>
-                        <div className={`max-w-[85%] p-3 rounded-lg shadow-sm ${msg.author === 'user' ? 'bg-cyan-700 text-white rounded-br-none' : 'bg-gray-600 text-gray-100 rounded-bl-none'}`}>
-                            {msg.image && (
-                                <img src={msg.image} alt="User uploaded" className="max-w-full h-auto rounded mb-2 border border-white/20" style={{maxHeight: '200px'}} />
-                            )}
-                           <p className="text-sm whitespace-pre-wrap leading-relaxed">{msg.text}</p>
+                    <div key={index} className={`flex flex-col ${msg.author === 'user' ? 'items-end' : 'items-start'} mb-2 group`}>
+                         <div className="relative max-w-[85%]">
+                            {/* Tooltip */}
+                            <div className={`absolute -top-6 ${msg.author === 'user' ? 'right-0' : 'left-0'} 
+                                bg-gray-900 text-gray-300 text-[10px] py-1 px-2 rounded border border-gray-700 
+                                opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none whitespace-nowrap z-10 shadow-lg`}>
+                                <span className="font-bold text-white">{msg.author === 'user' ? 'User' : 'AI Assistant'}</span> • {msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </div>
+
+                            <div className={`p-3 rounded-lg shadow-sm ${msg.author === 'user' ? 'bg-cyan-700 text-white rounded-br-none' : 'bg-gray-600 text-gray-100 rounded-bl-none'}`}>
+                                {msg.image && (
+                                    <img src={msg.image} alt="User uploaded" className="max-w-full h-auto rounded mb-2 border border-white/20" style={{maxHeight: '200px'}} />
+                                )}
+                               <p className="text-sm whitespace-pre-wrap leading-relaxed">{msg.text}</p>
+                            </div>
                         </div>
                     </div>
                 ))}

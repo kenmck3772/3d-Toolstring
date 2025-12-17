@@ -67,7 +67,11 @@ const ComponentLibraryTab: React.FC<ComponentLibraryTabProps> = ({ wellData, set
         topConn: '',
         bottomConn: '',
         latchProfile: '',
-        specialFeature: ''
+        specialFeature: '',
+        minOD: '',
+        maxOD: '',
+        minLength: '',
+        maxLength: ''
     });
 
     const handleWellDataChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -80,7 +84,10 @@ const ComponentLibraryTab: React.FC<ComponentLibraryTabProps> = ({ wellData, set
     };
 
     const clearFilters = () => {
-        setFilters({ topConn: '', bottomConn: '', latchProfile: '', specialFeature: '' });
+        setFilters({ 
+            topConn: '', bottomConn: '', latchProfile: '', specialFeature: '',
+            minOD: '', maxOD: '', minLength: '', maxLength: ''
+        });
         setSearchTerm('');
     };
 
@@ -108,7 +115,13 @@ const ComponentLibraryTab: React.FC<ComponentLibraryTabProps> = ({ wellData, set
         if (filters.latchProfile) filteredComponents = filteredComponents.filter(c => c.latchProfile === filters.latchProfile);
         if (filters.specialFeature) filteredComponents = filteredComponents.filter(c => c.specialFeature === filters.specialFeature);
 
-        // 2. Apply Boolean Search
+        // 2. Apply Numerical Range Filters
+        if (filters.minOD) filteredComponents = filteredComponents.filter(c => c.maxOD >= parseFloat(filters.minOD));
+        if (filters.maxOD) filteredComponents = filteredComponents.filter(c => c.maxOD <= parseFloat(filters.maxOD));
+        if (filters.minLength) filteredComponents = filteredComponents.filter(c => c.length >= parseFloat(filters.minLength));
+        if (filters.maxLength) filteredComponents = filteredComponents.filter(c => c.length <= parseFloat(filters.maxLength));
+
+        // 3. Apply Boolean Search
         if (searchTerm.trim()) {
             const lowerSearch = searchTerm.trim();
             // Split by OR first
@@ -186,6 +199,8 @@ const ComponentLibraryTab: React.FC<ComponentLibraryTabProps> = ({ wellData, set
         return categorized;
     }, [searchTerm, filters]);
 
+    const activeFilterCount = Object.values(filters).filter(Boolean).length;
+
     return (
         <div className="flex flex-col h-full">
             <h2 className="text-xl font-semibold text-white mb-4 border-b border-gray-600 pb-2">Job Setup</h2>
@@ -207,7 +222,7 @@ const ComponentLibraryTab: React.FC<ComponentLibraryTabProps> = ({ wellData, set
                 <div className="relative">
                     <input
                         type="text"
-                        placeholder='Search (e.g., "stem NOT leaded", "rope OR bar")'
+                        placeholder='Search (e.g., "stem NOT leaded")'
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                         className="w-full bg-gray-700 border border-gray-600 rounded-md p-2 text-white focus:ring-2 focus:ring-cyan-500 focus:outline-none"
@@ -216,60 +231,106 @@ const ComponentLibraryTab: React.FC<ComponentLibraryTabProps> = ({ wellData, set
                 
                 <button 
                     onClick={() => setShowFilters(!showFilters)}
-                    className="text-xs text-cyan-400 hover:text-cyan-300 flex items-center gap-1"
+                    className={`text-xs flex items-center gap-1 transition-colors ${showFilters || activeFilterCount > 0 ? 'text-cyan-400 font-medium' : 'text-gray-400 hover:text-white'}`}
                 >
-                    {showFilters ? 'Hide Filters' : 'Show Advanced Filters'}
+                    {showFilters ? 'Hide Advanced Filters' : `Show Advanced Filters ${activeFilterCount > 0 ? `(${activeFilterCount} active)` : ''}`}
                     <span className="text-[10px]">{showFilters ? '▲' : '▼'}</span>
                 </button>
 
                 {showFilters && (
-                    <div className="bg-gray-800 border border-gray-700 rounded-md p-3 grid grid-cols-2 gap-2 animate-fadeIn">
-                         <div className="col-span-2 flex justify-end">
-                            <button onClick={clearFilters} className="text-xs text-red-400 hover:text-red-300">Clear All</button>
+                    <div className="bg-gray-800 border border-gray-700 rounded-md p-3 animate-fadeIn space-y-3">
+                         <div className="flex justify-between items-center mb-1">
+                            <span className="text-xs font-bold text-gray-400 uppercase tracking-wide">Filters</span>
+                            <button onClick={clearFilters} className="text-xs text-red-400 hover:text-red-300 hover:underline">Clear All</button>
                         </div>
-                        <div>
-                            <label className="block text-xs text-gray-400 mb-1">Top Connection</label>
-                            <select 
-                                value={filters.topConn} 
-                                onChange={(e) => handleFilterChange('topConn', e.target.value)}
-                                className="w-full bg-gray-700 border border-gray-600 rounded text-xs text-white p-1"
-                            >
-                                <option value="">All</option>
-                                {uniqueOptions.topConns.map(c => <option key={c} value={c}>{c}</option>)}
-                            </select>
+                        
+                        <div className="grid grid-cols-2 gap-2">
+                            <div>
+                                <label className="block text-xs text-gray-500 mb-1">Top Connection</label>
+                                <select 
+                                    value={filters.topConn} 
+                                    onChange={(e) => handleFilterChange('topConn', e.target.value)}
+                                    className="w-full bg-gray-700 border border-gray-600 rounded text-xs text-white p-1.5 focus:ring-1 focus:ring-cyan-500 outline-none"
+                                >
+                                    <option value="">Any</option>
+                                    {uniqueOptions.topConns.map(c => <option key={c} value={c}>{c}</option>)}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-xs text-gray-500 mb-1">Bottom Connection</label>
+                                 <select 
+                                    value={filters.bottomConn} 
+                                    onChange={(e) => handleFilterChange('bottomConn', e.target.value)}
+                                    className="w-full bg-gray-700 border border-gray-600 rounded text-xs text-white p-1.5 focus:ring-1 focus:ring-cyan-500 outline-none"
+                                >
+                                    <option value="">Any</option>
+                                    {uniqueOptions.bottomConns.map(c => <option key={c} value={c}>{c}</option>)}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-xs text-gray-500 mb-1">Latch Profile</label>
+                                 <select 
+                                    value={filters.latchProfile} 
+                                    onChange={(e) => handleFilterChange('latchProfile', e.target.value)}
+                                    className="w-full bg-gray-700 border border-gray-600 rounded text-xs text-white p-1.5 focus:ring-1 focus:ring-cyan-500 outline-none"
+                                >
+                                    <option value="">Any</option>
+                                    {uniqueOptions.latchProfiles.map(c => <option key={c} value={c as string}>{c}</option>)}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-xs text-gray-500 mb-1">Special Feature</label>
+                                 <select 
+                                    value={filters.specialFeature} 
+                                    onChange={(e) => handleFilterChange('specialFeature', e.target.value)}
+                                    className="w-full bg-gray-700 border border-gray-600 rounded text-xs text-white p-1.5 focus:ring-1 focus:ring-cyan-500 outline-none"
+                                >
+                                    <option value="">Any</option>
+                                    {uniqueOptions.specialFeatures.map(c => <option key={c} value={c as string}>{c}</option>)}
+                                </select>
+                            </div>
                         </div>
-                        <div>
-                            <label className="block text-xs text-gray-400 mb-1">Bottom Connection</label>
-                             <select 
-                                value={filters.bottomConn} 
-                                onChange={(e) => handleFilterChange('bottomConn', e.target.value)}
-                                className="w-full bg-gray-700 border border-gray-600 rounded text-xs text-white p-1"
-                            >
-                                <option value="">All</option>
-                                {uniqueOptions.bottomConns.map(c => <option key={c} value={c}>{c}</option>)}
-                            </select>
-                        </div>
-                        <div>
-                            <label className="block text-xs text-gray-400 mb-1">Latch Profile</label>
-                             <select 
-                                value={filters.latchProfile} 
-                                onChange={(e) => handleFilterChange('latchProfile', e.target.value)}
-                                className="w-full bg-gray-700 border border-gray-600 rounded text-xs text-white p-1"
-                            >
-                                <option value="">All</option>
-                                {uniqueOptions.latchProfiles.map(c => <option key={c} value={c as string}>{c}</option>)}
-                            </select>
-                        </div>
-                        <div>
-                            <label className="block text-xs text-gray-400 mb-1">Special Feature</label>
-                             <select 
-                                value={filters.specialFeature} 
-                                onChange={(e) => handleFilterChange('specialFeature', e.target.value)}
-                                className="w-full bg-gray-700 border border-gray-600 rounded text-xs text-white p-1"
-                            >
-                                <option value="">All</option>
-                                {uniqueOptions.specialFeatures.map(c => <option key={c} value={c as string}>{c}</option>)}
-                            </select>
+
+                        {/* Numeric Ranges */}
+                        <div className="grid grid-cols-2 gap-3 pt-2 border-t border-gray-700/50">
+                            <div>
+                                <label className="block text-xs text-gray-500 mb-1">OD Range (inches)</label>
+                                <div className="flex gap-2">
+                                    <input 
+                                        type="number" 
+                                        placeholder="Min"
+                                        value={filters.minOD}
+                                        onChange={(e) => handleFilterChange('minOD', e.target.value)}
+                                        className="w-full bg-gray-700 border border-gray-600 rounded text-xs text-white p-1.5 placeholder-gray-500 focus:ring-1 focus:ring-cyan-500 outline-none"
+                                    />
+                                    <input 
+                                        type="number" 
+                                        placeholder="Max"
+                                        value={filters.maxOD}
+                                        onChange={(e) => handleFilterChange('maxOD', e.target.value)}
+                                        className="w-full bg-gray-700 border border-gray-600 rounded text-xs text-white p-1.5 placeholder-gray-500 focus:ring-1 focus:ring-cyan-500 outline-none"
+                                    />
+                                </div>
+                            </div>
+                            <div>
+                                <label className="block text-xs text-gray-500 mb-1">Length Range (ft)</label>
+                                <div className="flex gap-2">
+                                    <input 
+                                        type="number" 
+                                        placeholder="Min"
+                                        value={filters.minLength}
+                                        onChange={(e) => handleFilterChange('minLength', e.target.value)}
+                                        className="w-full bg-gray-700 border border-gray-600 rounded text-xs text-white p-1.5 placeholder-gray-500 focus:ring-1 focus:ring-cyan-500 outline-none"
+                                    />
+                                    <input 
+                                        type="number" 
+                                        placeholder="Max"
+                                        value={filters.maxLength}
+                                        onChange={(e) => handleFilterChange('maxLength', e.target.value)}
+                                        className="w-full bg-gray-700 border border-gray-600 rounded text-xs text-white p-1.5 placeholder-gray-500 focus:ring-1 focus:ring-cyan-500 outline-none"
+                                    />
+                                </div>
+                            </div>
                         </div>
                     </div>
                 )}
